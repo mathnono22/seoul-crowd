@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>서울 실시간 혼잡도</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#fafaf9; --surface:#ffffff; --text:#111111; --sub:#71717a; --line:#e7e5e4;
+    --accent:#1d4ed8; --accent-soft:rgba(29,78,216,.14); --muted:#d6d3d1;
+    --l0:#16a34a; --l1:#ca8a04; --l2:#ea580c; --l3:#dc2626;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0c0c0d; --surface:#141415; --text:#f4f4f5; --sub:#a1a1aa; --line:#27272a;
+      --accent:#6c9bff; --accent-soft:rgba(108,155,255,.18); --muted:#3f3f46;
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--text);line-height:1.5;
+       font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,-apple-system,sans-serif;
+       -webkit-font-smoothing:antialiased}
+  .wrap{max-width:1040px;margin:0 auto;padding:40px 20px 80px}
+
+  .top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:28px}
+  .brand{font-size:13px;letter-spacing:.04em;color:var(--sub);font-weight:600}
+  .upd{font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums}
+
+  .tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:36px;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{appearance:none;background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;
+       padding:10px 14px;font:inherit;font-size:14px;color:var(--sub);cursor:pointer;white-space:nowrap;transition:color .15s}
+  .tab:hover{color:var(--text)}
+  .tab.on{color:var(--text);border-bottom-color:var(--text);font-weight:600}
+
+  h1.area{font-size:34px;line-height:1.15;margin:0 0 28px;font-weight:700;letter-spacing:-.02em}
+
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-bottom:48px}
+  .stat{padding:20px 20px 20px 0}
+  .stat + .stat{padding-left:20px;border-left:1px solid var(--line)}
+  .label{font-size:12px;color:var(--sub);margin-bottom:8px}
+  .value{font-size:24px;font-weight:650;letter-spacing:-.01em;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:10px}
+  .value small{font-size:13px;color:var(--sub);font-weight:400}
+  .dot{width:10px;height:10px;border-radius:50%;flex:none}
+
+  h2{font-size:13px;font-weight:600;color:var(--sub);margin:0 0 14px;letter-spacing:.02em}
+  section{margin-bottom:48px}
+
+  .rows .row{display:grid;grid-template-columns:150px 1fr;gap:16px;padding:14px 0;border-top:1px solid var(--line)}
+  .rows .row:last-child{border-bottom:1px solid var(--line)}
+  .row .k{font-size:14px;font-weight:600}
+  .row .v{font-size:14px;color:var(--sub)}
+
+  .charts{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px}
+  .panel canvas{height:220px !important}
+
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th{font-size:12px;color:var(--sub);font-weight:500;text-align:left;padding:0 0 10px}
+  td{padding:14px 0;border-top:1px solid var(--line);vertical-align:middle}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  tr.click{cursor:pointer}
+  tr.click:hover td{background:var(--surface)}
+  .rank{width:32px;color:var(--sub);font-variant-numeric:tabular-nums}
+  .lv{display:inline-flex;align-items:center;gap:8px}
+  .lv .dot{width:8px;height:8px}
+  .bar{height:3px;background:var(--line);border-radius:2px;width:120px;display:inline-block;vertical-align:middle;margin-right:12px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--text)}
+
+  .empty{padding:80px 0;text-align:center;color:var(--sub);font-size:14px}
+
+  @media (max-width:720px){
+    .wrap{padding:24px 16px 60px}
+    h1.area{font-size:28px}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .stat:nth-child(3){padding-left:0;border-left:0}
+    .stat:nth-child(n+3){border-top:1px solid var(--line)}
+    .charts{grid-template-columns:1fr}
+    .rows .row{grid-template-columns:1fr;gap:2px}
+    .bar{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="brand">SEOUL CROWD</div>
+    <div class="upd" id="upd">불러오는 중</div>
+  </div>
+  <nav class="tabs" id="tabs"></nav>
+  <div id="content"><div class="empty">데이터를 불러오는 중입니다.</div></div>
+</div>
+
+<script>
+const AREAS = {{ areas|tojson }};
+const LVL = {"여유":"var(--l0)","보통":"var(--l1)","약간 붐빔":"var(--l2)","붐빔":"var(--l3)"};
+let area = AREAS[0];
+const charts = {};
+
+const $ = s => document.querySelector(s);
+const fmt = n => n == null ? "-" : Number(n).toLocaleString("ko-KR");
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+function setupChartDefaults(){
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  Chart.defaults.font.size = 11;
+  Chart.defaults.color = css("--sub");
+  Chart.defaults.borderColor = css("--line");
+}
+
+function mkChart(id, cfg){
+  if(charts[id]) charts[id].destroy();
+  cfg.options = Object.assign({responsive:true, maintainAspectRatio:false}, cfg.options||{});
+  charts[id] = new Chart(document.getElementById(id), cfg);
+}
+
+const baseScales = {
+  x:{grid:{display:false}, border:{display:false}, ticks:{maxTicksLimit:7}},
+  y:{border:{display:false}, ticks:{maxTicksLimit:5, callback:v => v.toLocaleString("ko-KR")}}
+};
+
+function renderTabs(){
+  $("#tabs").innerHTML = AREAS.map(a =>
+    `<button class="tab ${a===area?'on':''}" data-a="${a}">${a}</button>`).join("");
+  document.querySelectorAll(".tab").forEach(b => b.onclick = () => { area = b.dataset.a; load(); });
+}
+
+async function load(){
+  renderTabs();
+  const q = encodeURIComponent(area);
+  const [curRes, hist, over] = await Promise.all([
+    fetch("/api/current?area="+q),
+    fetch("/api/history?area="+q+"&hours=12").then(r=>r.json()),
+    fetch("/api/overview").then(r=>r.json()),
+  ]);
+  if(curRes.status !== 200){
+    $("#content").innerHTML = '<div class="empty">아직 수집된 데이터가 없습니다. 잠시 후 다시 확인해 주세요.</div>';
+    return;
+  }
+  const {current:c, tips, hourly} = await curRes.json();
+  $("#upd").textContent = c.ppltn_time + " 기준";
+  setupChartDefaults();
+  const accent = css("--accent"), accentSoft = css("--accent-soft"), muted = css("--muted");
+  const maxPop = Math.max(...over.map(o => o.pop_mid || 0), 1);
+
+  $("#content").innerHTML = `
+  <h1 class="area">${c.area}</h1>
+
+  <div class="stats">
+    <div class="stat"><div class="label">혼잡도</div>
+      <div class="value"><span class="dot" style="background:${LVL[c.congest_lvl]||'var(--muted)'}"></span>${c.congest_lvl||'-'}</div></div>
+    <div class="stat"><div class="label">실시간 인구</div>
+      <div class="value">${fmt(c.pop_min)}–${fmt(c.pop_max)}<small>명</small></div></div>
+    <div class="stat"><div class="label">성별 비율</div>
+      <div class="value">${c.male_rate}<small>% 남</small> ${c.female_rate}<small>% 여</small></div></div>
+    <div class="stat"><div class="label">기온</div>
+      <div class="value">${c.temp ?? '-'}<small>°C</small></div></div>
+  </div>
+
+  <section><h2>요약</h2>
+    <div class="rows">${tips.map(t=>`<div class="row"><div class="k">${t.title}</div><div class="v">${t.text}</div></div>`).join("")}</div>
+  </section>
+
+  <section><h2>추이</h2>
+    <div class="charts">
+      <div class="panel"><div class="label">인구 변화, 최근 12시간</div><canvas id="ch-hist"></canvas></div>
+      <div class="panel"><div class="label">예측 인구</div><canvas id="ch-fc"></canvas></div>
+      <div class="panel"><div class="label">연령대별 비율 (%)</div><canvas id="ch-age"></canvas></div>
+      <div class="panel"><div class="label">시간대별 평균 인구, 누적 수집</div><canvas id="ch-hour"></canvas></div>
+    </div>
+  </section>
+
+  <section><h2>지역별 혼잡 순위</h2>
+    <table>
+      <tr><th></th><th>지역</th><th>혼잡도</th><th class="num">인구</th></tr>
+      ${over.map((o,i)=>`<tr class="click" data-a="${o.area}">
+        <td class="rank">${i+1}</td><td>${o.area}</td>
+        <td><span class="lv"><span class="dot" style="background:${LVL[o.lvl]||'var(--muted)'}"></span>${o.lvl}</span></td>
+        <td class="num"><span class="bar"><i style="width:${Math.round((o.pop_mid||0)/maxPop*100)}%"></i></span>${fmt(o.pop_min)}–${fmt(o.pop_max)}</td>
+      </tr>`).join("")}
+    </table>
+  </section>`;
+
+  document.querySelectorAll("tr.click").forEach(r => r.onclick = () => { area = r.dataset.a; load(); window.scrollTo({top:0}); });
+
+  const lab = hist.map(h => h.ppltn_time.slice(11,16));
+  mkChart("ch-hist", {type:"line", data:{labels:lab, datasets:[
+      {data:hist.map(h=>h.pop_max), borderColor:accent, backgroundColor:accentSoft, fill:"+1", borderWidth:2, pointRadius:0, tension:.35},
+      {data:hist.map(h=>h.pop_min), borderColor:"transparent", pointRadius:0, tension:.35}]},
+    options:{plugins:{legend:{display:false}}, scales:baseScales}});
+
+  const fc = c.forecast;
+  mkChart("ch-fc", {type:"bar", data:{labels:fc.map(f=>f.time.slice(11,16)), datasets:[
+      {data:fc.map(f=>(f.min+f.max)/2), backgroundColor:accent, borderRadius:3, maxBarThickness:18}]},
+    options:{plugins:{legend:{display:false}}, scales:baseScales}});
+
+  const ages = c.age_rates, topAge = ages.indexOf(Math.max(...ages));
+  mkChart("ch-age", {type:"bar", data:{labels:["~9","10대","20대","30대","40대","50대","60대","70+"], datasets:[
+      {data:ages, backgroundColor:ages.map((_,i)=>i===topAge?accent:muted), borderRadius:3, maxBarThickness:28}]},
+    options:{plugins:{legend:{display:false}}, scales:{x:baseScales.x, y:{border:{display:false}, ticks:{maxTicksLimit:5}}}}});
+
+  mkChart("ch-hour", {type:"line", data:{labels:hourly.map(h=>h.hour+"시"), datasets:[
+      {data:hourly.map(h=>h.avg), borderColor:accent, borderWidth:2, pointRadius:0, tension:.35}]},
+    options:{plugins:{legend:{display:false}}, scales:baseScales}});
+}
+
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
