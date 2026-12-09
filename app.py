@@ -324,7 +324,10 @@ def api_current():
 @app.route("/api/history")
 def api_history():
     area = request.args.get("area", AREAS[0])
-    hours = min(int(request.args.get("hours", 6)), 72)
+    try:
+        hours = max(1, min(int(request.args.get("hours", 6)), 72))
+    except (TypeError, ValueError):
+        hours = 6
     if area not in AREAS:
         return jsonify({"error": "unknown area"}), 404
     return jsonify(history_rows(area, hours * 6))

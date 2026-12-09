@@ -191,10 +191,20 @@ async function load(){
       {data:hist.map(h=>h.pop_min), borderColor:"transparent", pointRadius:0, tension:.35}]},
     options:{plugins:{legend:{display:false}}, scales:baseScales}});
 
-  const fc = c.forecast;
-  mkChart("ch-fc", {type:"bar", data:{labels:fc.map(f=>f.time.slice(11,16)), datasets:[
-      {data:fc.map(f=>(f.min+f.max)/2), backgroundColor:accent, borderRadius:3, maxBarThickness:18}]},
-    options:{plugins:{legend:{display:false}}, scales:baseScales}});
+const fc = (c.forecast || []).filter(f => f.min != null && f.max != null);
+mkChart("ch-fc", {
+  type: "bar",
+  data: {
+    labels: fc.map(f => (f.time || "").slice(11, 16)),
+    datasets: [{
+      data: fc.map(f => (Number(f.min) + Number(f.max)) / 2),
+      backgroundColor: accent,
+      borderRadius: 3,
+      maxBarThickness: 18
+    }]
+  },
+  options: { plugins: { legend: { display: false } }, scales: baseScales }
+});
 
   const ages = c.age_rates, topAge = ages.indexOf(Math.max(...ages));
   mkChart("ch-age", {type:"bar", data:{labels:["~9","10대","20대","30대","40대","50대","60대","70+"], datasets:[
